@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AI Bridge — Frontend</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--glass: rgba(255,255,255,0.04)}
+    html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,#071025 0%, #071a2b 100%);color:#e6eef6;display:flex;align-items:center;justify-content:center;padding:28px}
+    .app{width:100%;max-width:980px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:14px;box-shadow:0 8px 30px rgba(2,6,23,0.7);overflow:hidden}
+    header{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid rgba(255,255,255,0.03)}
+    header h1{font-size:18px;margin:0}
+    header p{margin:0;color:var(--muted);font-size:13px}
+    .main{display:grid;grid-template-columns:1fr 360px;gap:18px;padding:18px}
+    .left{padding:12px;background:var(--card);border-radius:10px;height:560px;display:flex;flex-direction:column}
+    .controls{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+    textarea{flex:1;min-height:110px;height:140px;border-radius:10px;padding:12px;background:var(--glass);border:1px solid rgba(255,255,255,0.03);color:inherit;font-size:14px;resize:vertical}
+    button{background:var(--accent);border:none;padding:10px 12px;border-radius:10px;color:#001;cursor:pointer;font-weight:600}
+    button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+    .history{margin-top:12px;flex:1;overflow:auto;padding-right:8px}
+    .message{background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.00));padding:12px;border-radius:10px;margin-bottom:10px;border:1px solid rgba(255,255,255,0.02)}
+    .prompt{font-size:14px;color:#dbeafe}
+    .response{margin-top:8px;font-size:14px;color:#e6f1ff;background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;white-space:pre-wrap}
+    .meta{font-size:12px;color:var(--muted);margin-top:6px}
+    .right{padding:12px;background:var(--card);border-radius:10px;height:560px;display:flex;flex-direction:column}
+    .right h3{margin:0 0 8px 0}
+    .right .panel{background:rgba(255,255,255,0.02);padding:12px;border-radius:8px;margin-bottom:10px}
+    .small{font-size:13px;color:var(--muted)}
+    .spinner{display:inline-block;width:18px;height:18px;border-radius:50%;border:3px solid rgba(255,255,255,0.06);border-top-color:var(--accent);animation:spin 1s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    footer{padding:12px 18px;border-top:1px solid rgba(255,255,255,0.02);display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+    .danger{background:#ff7675;color:#1f1f1f}
+    a.link{color:var(--accent);text-decoration:none}
+  </style>
+</head>
+<body>
+  <div class="app" role="application">
+    <header>
+      <div>
+        <h1>AI Bridge — Frontend</h1>
+        <p>Communicates with local API at <strong>http://localhost:8000</strong></p>
+      </div>
+      <div id="status" class="small">Ready</div>
+    </header>
+
+    <div class="main">
+      <section class="left" aria-label="Chat">
+        <div style="display:flex;gap:12px;align-items:flex-start">
+          <textarea id="prompt" placeholder="Введите запрос к нейросети..." aria-label="prompt input"></textarea>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button id="send">Отправить</button>
+            <button class="secondary" id="clear">Очистить</button>
+            <button class="secondary" id="reload">Обновить историю</button>
+            <button class="secondary" id="download">Скачать JSON</button>
+          </div>
+        </div>
+
+        <div class="history" id="history" aria-live="polite"></div>
+      </section>
+
+      <aside class="right" aria-label="Controls & Info">
+        <h3>Информация</h3>
+        <div class="panel small">
+          <div><strong>API endpoint:</strong> <code>http://localhost:8000/requests</code></div>
+          <div style="margin-top:8px">Фронт на <code>http://localhost:5500</code> (статичный файл)</div>
+        </div>
+
+        <h3>Текущее соединение</h3>
+        <div class="panel small">
+          <div id="connectionState">Не отправлялось</div>
+        </div>
+
+        <h3>Подсказки</h3>
+        <div class="panel small">
+          <ul style="margin:0;padding-left:18px">
+            <li>Короткие запросы — быстрый ответ</li>
+            <li>История загружается из <code>/requests</code></li>
+            <li>Если сервер не отвечает — проверьте CORS и что FastAPI запущен</li>
+          </ul>
+        </div>
+
+        <div style="margin-top:auto" class="small">Автор: <a class="link" href="#">Вы</a></div>
+      </aside>
+    </div>
+
+    <footer>
+      <div>AI Bridge — simple frontend</div>
+      <div id="footerRight">Local demo</div>
+    </footer>
+  </div>
+
+  <script>
+    // Configuration
+    const API_BASE = 'http://localhost:8000';
+    const API_PATH = '/requests';
+
+    // Elements
+    const promptEl = document.getElementById('prompt');
+    const sendBtn = document.getElementById('send');
+    const clearBtn = document.getElementById('clear');
+    const reloadBtn = document.getElementById('reload');
+    const historyEl = document.getElementById('history');
+    const statusEl = document.getElementById('status');
+    const connEl = document.getElementById('connectionState');
+    const downloadBtn = document.getElementById('download');
+
+    let lastHistory = [];
+
+    function setStatus(text, busy=false){
+      statusEl.textContent = text;
+      if(busy) statusEl.innerHTML = text + ' <span class="spinner" aria-hidden="true"></span>';
+    }
+
+    function makeMessageNode(item){
+      const wrap = document.createElement('div');
+      wrap.className = 'message';
+      const p = document.createElement('div');
+      p.className = 'prompt';
+      p.textContent = item.prompt || '(пустой запрос)';
+      const r = document.createElement('div');
+      r.className = 'response';
+      r.textContent = item.response || '(нет ответа)';
+      const m = document.createElement('div');
+      m.className = 'meta';
+      const when = item.created_at || item.timestamp || item.time || '';
+      m.textContent = when ? `Время: ${when}` : '';
+
+      wrap.appendChild(p);
+      wrap.appendChild(r);
+      wrap.appendChild(m);
+      return wrap;
+    }
+
+    async function fetchHistory(){
+      setStatus('Загружаю историю...', true);
+      try{
+        const res = await fetch(API_BASE + API_PATH, {
+          method: 'GET',
+          mode: 'cors'
+        });
+        if(!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        lastHistory = Array.isArray(data) ? data : [];
+        renderHistory(lastHistory);
+        setStatus('История загружена');
+      }catch(err){
+        console.error(err);
+        setStatus('Ошибка загрузки истории — ' + err.message);
+      }
+    }
+
+    function renderHistory(arr){
+      historyEl.innerHTML = '';
+      if(!arr.length){
+        historyEl.innerHTML = '<div class="small" style="opacity:0.8">История пуста. Отправьте первый запрос.</div>';
+        return;
+      }
+      arr.slice().reverse().forEach(item => {
+        historyEl.appendChild(makeMessageNode(item));
+      });
+    }
+
+    async function sendPrompt(){
+      const prompt = promptEl.value.trim();
+      if(!prompt) return alert('введите запрос');
+      sendBtn.disabled = true; reloadBtn.disabled = true; clearBtn.disabled = true; downloadBtn.disabled = true;
+      setStatus('Отправляю запрос...', true);
+      connEl.textContent = 'Отправка...';
+
+      try{
+        const res = await fetch(API_BASE + API_PATH, {
+          method: 'POST',
+          mode: 'cors',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({prompt})
+        });
+        if(!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const answer = data.answer ?? data.response ?? '';
+        // optimistic append
+        const item = {prompt, response: answer, created_at: new Date().toISOString()};
+        lastHistory.push(item);
+        renderHistory(lastHistory);
+        connEl.textContent = 'OK';
+        setStatus('Ответ получен');
+      }catch(err){
+        console.error(err);
+        setStatus('Ошибка отправки — ' + err.message);
+        connEl.textContent = 'Ошибка';
+      }finally{
+        sendBtn.disabled = false; reloadBtn.disabled = false; clearBtn.disabled = false; downloadBtn.disabled = false;
+      }
+    }
+
+    // Buttons
+    sendBtn.addEventListener('click', sendPrompt);
+    promptEl.addEventListener('keydown', (e)=>{ if(e.key === 'Enter' && (e.ctrlKey||e.metaKey)) sendPrompt(); });
+    clearBtn.addEventListener('click', ()=>{ promptEl.value = ''; promptEl.focus(); });
+    reloadBtn.addEventListener('click', fetchHistory);
+
+    downloadBtn.addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(lastHistory, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'ai_bridge_history.json';
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    // Auto load
+    (async function init(){
+      setStatus('Инициализация...');
+      await fetchHistory();
+      setStatus('Готов');
+    })();
+
+    // Helpful: try to detect if backend reachable
+    (async function ping(){
+      try{
+        const resp = await fetch(API_BASE + '/requests', {method:'GET', mode:'cors'});
+        if(resp.ok) document.getElementById('footerRight').textContent = 'API reachable';
+      }catch(e){
+        document.getElementById('footerRight').textContent = 'API unreachable — проверьте FastAPI';
+      }
+    })();
+  </script>
+</body>
+</html>
